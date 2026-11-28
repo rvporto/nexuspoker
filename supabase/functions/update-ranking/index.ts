@@ -357,9 +357,8 @@ Deno.serve(async (req) => {
     if (allGameIds.length > 0) {
       const { data: ap } = await admin
         .from("game_participations")
-        .select("game_id, user_id, profit_loss, ko_points, is_winner, position")
-        .in("game_id", allGameIds)
-        .not("user_id", "is", null);
+        .select("game_id, user_id, temp_player_id, player_nickname, ranking_points, profit_loss, ko_points, is_winner, position")
+        .in("game_id", allGameIds);
       allParts = ap ?? [];
     }
 
@@ -375,69 +374,62 @@ Deno.serve(async (req) => {
       championByUser.set(c.champion_player_ref_id, arr);
     });
 
-    // Sprints vencidos por usuário (bloco de 5 partidas dentro de cada temporada)
-    // Sprints valem APENAS a partir de 2026 — temporadas anteriores são ignoradas.
+    // Sprints vencidos (blocos de 5 partidas, apenas a partir de 2026).
+    // O Sprint incompleto só entra na apuração quando sua temporada está encerrada.
     const SPRINT_SIZE = 5;
     const SPRINT_MIN_SEASON = 2026;
+    const closedYears = new Set((champRows ?? []).map((c: any) => c.season_year));
     const sprintsWonByUser = new Map<string, number>();
+    let closedSprintWinner: any = null;
     const seasonsList = Array.from(new Set(allGames.map((g) => g.season_year)))
       .filter((yr) => yr >= SPRINT_MIN_SEASON);
     for (const yr of seasonsList) {
       const yrGames = allGames
         .filter((g) => g.season_year === yr)
         .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-      // Apenas sprints COMPLETOS contam (5 partidas)
-      const totalCompleteSprints = Math.floor(yrGames.length / SPRINT_SIZE);
-      for (let s = 0; s < totalCompleteSprints; s++) {
-        const sprintIds = new Set(
-          yrGames.slice(s * SPRINT_SIZE, (s + 1) * SPRINT_SIZE).map((g) => g.id),
-        );
-        const totals = new Map<string, { points: number; profit: number }>();
+      const totalSprints = closedYears.has(yr)
+        ? Math.ceil(yrGames.length / SPRINT_SIZE)
+        : Math.floor(yrGames.length / SPRINT_SIZE);
+      for (let s = 0; s < totalSprints; s++) {
+        const sprintGames = yrGames.slice(s * SPRINT_SIZE, (s + 1) * SPRINT_SIZE);
+        const sprintIds = new Set(sprintGames.map((g) => g.id));
+        const totals = new Map<string, any>();
         allParts
-          .filter((p) => sprintIds.has(p.game_id) && p.user_id)
+          .filter((p) => sprintIds.has(p.game_id))
           .forEach((p) => {
-            const cur = totals.get(p.user_id) ?? { points: 0, profit: 0 };
-            // Para sprinter usamos a métrica daquela temporada
+            const isUser = !!p.user_id;
+            const refId = p.user_id ?? p.temp_player_id;
+            if (!refId) return;
+            const key = `${isUser ? "user" : "temp"}:${refId}`;
+            const cur = totals.get(key) ?? {
+              player_type: isUser ? "user" : "temp",
+              player_ref_id: refId,
+              nickname: p.player_nickname,
+              points: 0,
+              profit: 0,
+              wins: 0,
+            };
+            cur.points += Number(p.ranking_points ?? 0);
             cur.profit += Number(p.profit_loss ?? 0);
-            totals.set(p.user_id, cur);
+            cur.wins += p.is_winner ? 1 : 0;
+            totals.set(key, cur);
           });
-        // Líder do sprint = maior lucro (consistente com sprint UI quando profit)
-        // Para temporadas >=2026 também classificamos por pontos (recalcular do parts)
-        const usePoints = yr >= 2026;
-        // Recarregar pontos do sprint
-        if (usePoints) {
-          const pointsByUser = new Map<string, number>();
-          // Precisamos carregar ranking_points também — recarregar mais detalhado
-          const { data: sprintParts } = await admin
-            .from("game_participations")
-            .select("user_id, ranking_points, profit_loss")
-            .in("game_id", Array.from(sprintIds))
-            .not("user_id", "is", null);
-          (sprintParts ?? []).forEach((p: any) => {
-            pointsByUser.set(
-              p.user_id,
-              (pointsByUser.get(p.user_id) ?? 0) + Number(p.ranking_points ?? 0),
-            );
-          });
-          let bestUser: string | null = null;
-          let bestPts = -Infinity;
-          let bestProfit = -Infinity;
-          pointsByUser.forEach((pts, uid) => {
-            const prof = totals.get(uid)?.profit ?? 0;
-            if (pts > bestPts || (pts === bestPts && prof > bestProfit)) {
-              bestPts = pts;
-              bestProfit = prof;
-              bestUser = uid;
-            }
-          });
-          if (bestUser) sprintsWonByUser.set(bestUser, (sprintsWonByUser.get(bestUser) ?? 0) + 1);
-        } else {
-          let bestUser: string | null = null;
-          let bestProfit = -Infinity;
-          totals.forEach((v, uid) => {
-            if (v.profit > bestProfit) { bestProfit = v.profit; bestUser = uid; }
-          });
-          if (bestUser) sprintsWonByUser.set(bestUser, (sprintsWonByUser.get(bestUser) ?? 0) + 1);
+        const standings = Array.from(totals.values()).sort((a, b) => {
+          if (b.points !== a.points) return b.points - a.points;
+          if (b.wins !== a.wins) return b.wins - a.wins;
+          if (b.profit !== a.profit) return b.profit - a.profit;
+          return a.nickname.localeCompare(b.nickname, "pt-BR");
+        });
+        const winner = standings[0];
+        if (!winner) continue;
+        if (winner.player_type === "user") {
+          sprintsWonByUser.set(
+            winner.player_ref_id,
+            (sprintsWonByUser.get(winner.player_ref_id) ?? 0) + 1,
+          );
+        }
+        if (yr === seasonYear && sprintGames.length < SPRINT_SIZE && closedYears.has(yr)) {
+          closedSprintWinner = { seasonYear: yr, sprintNumber: s + 1, winner };
         }
       }
     }
@@ -489,6 +481,7 @@ Deno.serve(async (req) => {
       total: rows.length,
       mode: useProfit ? "profit" : "points",
       xp_users_updated: partsByUser.size,
+      closedSprintWinner,
     });
   } catch (err) {
     console.error(err);

@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Award, Crown, Flame, Gamepad2, HeartHandshake, Percent, Repeat2, Shield, Swords, Target, Trophy, Zap } from "lucide-react";
 import LevelBadge from "./LevelBadge";
 import { initials } from "@/lib/format";
 import { supabase } from "@/integrations/supabase/client";
-import { getLifetimeSummary, type LifetimeSummary } from "@/lib/playerStats";
+import { getLifetimeSummary, getPlayerSeasons, getPlayerSprintsWon, type LifetimeSummary } from "@/lib/playerStats";
 import { ACHIEVEMENT_DEFINITIONS } from "@/lib/xpSystem";
 
 const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -34,6 +35,9 @@ type Props = {
 export default function PlayerSummaryModal({ open, onOpenChange, player }: Props) {
   const [summary, setSummary] = useState<LifetimeSummary | null>(null);
   const [loading, setLoading] = useState(false);
+  const [seasons, setSeasons] = useState<number[]>([]);
+  const [selectedSeason, setSelectedSeason] = useState<"all" | number>("all");
+  const [sprintsWon, setSprintsWon] = useState(0);
   const [profile, setProfile] = useState<{
     level: number;
     achievements_unlocked: string[];
@@ -43,37 +47,52 @@ export default function PlayerSummaryModal({ open, onOpenChange, player }: Props
 
   useEffect(() => {
     if (!open || !player) return;
-    setSummary(null);
+    setSelectedSeason("all");
+    setSeasons([]);
     setProfile(null);
-    setLoading(true);
-    (async () => {
-      const summ = await getLifetimeSummary(
-        player.type === "user"
-          ? { userId: player.refId }
-          : { tempPlayerId: player.refId },
-      );
-      setSummary(summ);
-      if (player.type === "user") {
-        const { data } = await supabase
-          .from("profiles")
-          .select("level, achievements_unlocked, achievements_rr_count, achievements_seasonal")
-          .eq("id", player.refId)
-          .maybeSingle();
-        if (data) {
-          setProfile({
-            level: (data as any).level ?? 1,
-            achievements_unlocked: (data as any).achievements_unlocked ?? [],
-            achievements_rr_count: (data as any).achievements_rr_count ?? {},
-            achievements_seasonal: (data as any).achievements_seasonal ?? {},
-          });
-        }
-      }
-      setLoading(false);
-    })();
+    const playerFilter = player.type === "user"
+      ? { userId: player.refId }
+      : { tempPlayerId: player.refId };
+    getPlayerSeasons(playerFilter).then(setSeasons);
+    if (player.type === "user") {
+      supabase
+        .from("profiles")
+        .select("level, achievements_unlocked, achievements_rr_count, achievements_seasonal")
+        .eq("id", player.refId)
+        .maybeSingle()
+        .then(({ data }) => {
+          if (data) {
+            setProfile({
+              level: (data as any).level ?? 1,
+              achievements_unlocked: (data as any).achievements_unlocked ?? [],
+              achievements_rr_count: (data as any).achievements_rr_count ?? {},
+              achievements_seasonal: (data as any).achievements_seasonal ?? {},
+            });
+          }
+        });
+    }
   }, [open, player]);
 
-  // Sprints vencidos (rr)
-  const sprintsWon = profile?.achievements_rr_count?.sprinter_rr ?? 0;
+  useEffect(() => {
+    if (!open || !player) return;
+    let cancelled = false;
+    setSummary(null);
+    setLoading(true);
+    const playerFilter = player.type === "user"
+      ? { userId: player.refId }
+      : { tempPlayerId: player.refId };
+    const seasonYear = selectedSeason === "all" ? undefined : selectedSeason;
+    Promise.all([
+      getLifetimeSummary({ ...playerFilter, seasonYear }),
+      getPlayerSprintsWon({ ...playerFilter, seasonYear }),
+    ]).then(([nextSummary, nextSprintsWon]) => {
+      if (cancelled) return;
+      setSummary(nextSummary);
+      setSprintsWon(nextSprintsWon);
+      setLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [open, player, selectedSeason]);
 
   // Lista achievements desbloqueados
   const achievementsList = profile
@@ -119,9 +138,31 @@ export default function PlayerSummaryModal({ open, onOpenChange, player }: Props
                   {profile && <LevelBadge level={profile.level} size="md" />}
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Estatísticas agregadas de todas as temporadas
+                  {selectedSeason === "all"
+                    ? "Estatísticas agregadas de todas as temporadas"
+                    : `Estatísticas da temporada ${selectedSeason}`}
                 </p>
               </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-secondary/20 p-3">
+              <label className="text-xs font-semibold text-muted-foreground" htmlFor="summary-season">
+                Filtrar estatísticas
+              </label>
+              <Select
+                value={String(selectedSeason)}
+                onValueChange={(value) => setSelectedSeason(value === "all" ? "all" : Number(value))}
+              >
+                <SelectTrigger id="summary-season" className="w-[190px]">
+                  <SelectValue placeholder="Todas as temporadas" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todas as temporadas</SelectItem>
+                  {seasons.map((year) => (
+                    <SelectItem key={year} value={String(year)}>Temporada {year}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             {/* Stats */}

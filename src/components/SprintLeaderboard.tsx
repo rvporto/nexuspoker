@@ -3,9 +3,8 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { supabase } from "@/integrations/supabase/client";
 import { formatPoints, initials } from "@/lib/format";
 import LevelBadge from "@/components/LevelBadge";
+import { getSprintStandings, SPRINT_SIZE } from "@/lib/sprints";
 import { Medal, Zap } from "lucide-react";
-
-const SPRINT_SIZE = 5;
 
 type ParticipationRow = {
   game_id: string;
@@ -45,7 +44,7 @@ export default function SprintLeaderboard({ seasonYear, currentUserId }: Props) 
       setLoading(true);
       const { data } = await supabase
         .from("game_participations")
-        .select("game_id, user_id, temp_player_id, player_nickname, ranking_points, profit_loss, games!inner(id, date, season_year, status)")
+        .select("game_id, user_id, temp_player_id, player_nickname, ranking_points, profit_loss, is_winner, games!inner(id, date, season_year, status)")
         .eq("games.season_year", seasonYear)
         .eq("games.status", "finished");
       const rows = ((data ?? []) as any[]).filter((r) => r.games) as ParticipationRow[];
@@ -84,40 +83,20 @@ export default function SprintLeaderboard({ seasonYear, currentUserId }: Props) 
   const usePoints = seasonYear >= 2026;
 
   const leaders = useMemo<LeaderEntry[]>(() => {
-    const map = new Map<string, LeaderEntry>();
-    parts.forEach((p) => {
-      if (!sprintGameIds.has(p.game_id)) return;
-      const isUser = !!p.user_id;
-      const refId = (isUser ? p.user_id : p.temp_player_id) as string | null;
-      if (!refId) return;
-      const key = `${isUser ? "user" : "temp"}:${refId}`;
-      const src = isUser ? profileMap.get(refId) : tempMap.get(refId);
-      const existing = map.get(key) ?? {
-        key,
-        player_type: isUser ? "user" : "temp",
-        player_ref_id: refId,
-        nickname: src?.nickname || p.player_nickname,
+    return getSprintStandings(parts, sprintGameIds).map((standing) => {
+      const src = standing.player_type === "user"
+        ? profileMap.get(standing.player_ref_id)
+        : tempMap.get(standing.player_ref_id);
+      return {
+        ...standing,
+        nickname: src?.nickname || standing.nickname,
         avatar_url: src?.avatar_url ?? null,
-        level: isUser ? ((src as any)?.level ?? null) : null,
-        points: 0,
-        profit: 0,
-        games_in_sprint: 0,
+        level: standing.player_type === "user"
+          ? ((src as { level?: number } | undefined)?.level ?? null)
+          : null,
       };
-      existing.points += Number(p.ranking_points ?? 0);
-      existing.profit += Number(p.profit_loss ?? 0);
-      existing.games_in_sprint += 1;
-      map.set(key, existing);
     });
-    const list = Array.from(map.values());
-    list.sort((a, b) => {
-      if (usePoints) {
-        if (b.points !== a.points) return b.points - a.points;
-        return b.profit - a.profit;
-      }
-      return b.profit - a.profit;
-    });
-    return list;
-  }, [parts, sprintGameIds, profileMap, tempMap, usePoints]);
+  }, [parts, sprintGameIds, profileMap, tempMap]);
 
   // Top 5 + linha do usuário se ele estiver fora
   const visible = useMemo(() => {

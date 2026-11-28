@@ -133,24 +133,39 @@ export default function Ranking() {
 
   async function closeSeason() {
     if (season === null || currentRows.length === 0) return;
-    if (!confirm(`Encerrar a temporada ${season}? O atual líder será marcado como Campeão.`)) return;
+    if (!confirm(`Encerrar a temporada ${season}? O atual líder será marcado como Campeão e, se houver um Sprint incompleto, seu líder será declarado vencedor.`)) return;
     const champ = currentRows[0];
     setClosingSeason(true);
-    const useProfit = season < 2026;
-    const { error } = await supabase.from("season_champions").upsert({
-      season_year: season,
-      champion_player_type: champ.player_type,
-      champion_player_ref_id: champ.player_ref_id,
-      champion_nickname: champ.player_nickname,
-      champion_avatar_url: (champ as any).avatar_url ?? null,
-      champion_metric_value: useProfit ? champ.total_profit : champ.total_points,
-      metric_mode: useProfit ? "profit" : "points",
-      closed_by: user?.id ?? null,
-    }, { onConflict: "season_year" });
-    setClosingSeason(false);
-    if (error) { toast.error("Erro: " + error.message); return; }
-    toast.success(`Temporada ${season} encerrada! ${champ.player_nickname} é o Campeão.`);
-    loadChampions();
+    try {
+      const useProfit = season < 2026;
+      const { error } = await supabase.from("season_champions").upsert({
+        season_year: season,
+        champion_player_type: champ.player_type,
+        champion_player_ref_id: champ.player_ref_id,
+        champion_nickname: champ.player_nickname,
+        champion_avatar_url: (champ as any).avatar_url ?? null,
+        champion_metric_value: useProfit ? champ.total_profit : champ.total_points,
+        metric_mode: useProfit ? "profit" : "points",
+        closed_by: user?.id ?? null,
+      }, { onConflict: "season_year" });
+      if (error) { toast.error("Erro: " + error.message); return; }
+
+      const { data: recalcData, error: recalcError } = await supabase.functions.invoke("update-ranking", {
+        body: { seasonYear: season },
+      });
+      if (recalcError) {
+        toast.error(`Temporada encerrada, mas houve erro ao atualizar o Sprint: ${recalcError.message}`);
+      } else {
+        const sprintWinner = recalcData?.closedSprintWinner?.winner?.nickname;
+        toast.success(
+          `Temporada ${season} encerrada! ${champ.player_nickname} é o Campeão.` +
+          (sprintWinner ? ` ${sprintWinner} venceu o Sprint em andamento.` : ""),
+        );
+      }
+      await Promise.all([loadChampions(), loadAll()]);
+    } finally {
+      setClosingSeason(false);
+    }
   }
 
   const currentRows = useMemo(

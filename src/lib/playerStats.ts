@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { getSeasonSprintWinners, SPRINT_MIN_SEASON } from "@/lib/sprints";
 
 export type PlayerHistoryItem = {
   game_id: string;
@@ -120,12 +121,13 @@ export type LifetimeSummary = {
   winRatePct: number;
 };
 
-/** Resumo agregado em todas as temporadas (sem dados de lucro). */
+/** Resumo agregado (sem dados de lucro), opcionalmente limitado a uma temporada. */
 export async function getLifetimeSummary(opts: {
   userId?: string | null;
   tempPlayerId?: string | null;
+  seasonYear?: number;
 }): Promise<LifetimeSummary> {
-  const { userId, tempPlayerId } = opts;
+  const { userId, tempPlayerId, seasonYear } = opts;
   const empty: LifetimeSummary = {
     totalGames: 0, cashGames: 0, tournamentGames: 0,
     tournamentPodiums: 0, winsByProfit: 0, winRatePct: 0,
@@ -133,9 +135,10 @@ export async function getLifetimeSummary(opts: {
   if (!userId && !tempPlayerId) return empty;
   let q = supabase
     .from("game_participations")
-    .select("position, profit_loss, games!inner(type)");
+    .select("position, profit_loss, games!inner(type, season_year)");
   if (userId) q = q.eq("user_id", userId);
   if (tempPlayerId) q = q.eq("temp_player_id", tempPlayerId);
+  if (seasonYear) q = q.eq("games.season_year", seasonYear);
   const { data } = await q;
   if (!data) return empty;
   const rows = data as any[];
@@ -158,6 +161,58 @@ export async function getLifetimeSummary(opts: {
     winsByProfit: wins,
     winRatePct: total > 0 ? Math.round((wins / total) * 100) : 0,
   };
+}
+
+/** Temporadas em que o jogador possui ao menos uma partida. */
+export async function getPlayerSeasons(opts: {
+  userId?: string | null;
+  tempPlayerId?: string | null;
+}): Promise<number[]> {
+  const { userId, tempPlayerId } = opts;
+  if (!userId && !tempPlayerId) return [];
+  let q = supabase.from("game_participations").select("games!inner(season_year)");
+  if (userId) q = q.eq("user_id", userId);
+  if (tempPlayerId) q = q.eq("temp_player_id", tempPlayerId);
+  const { data } = await q;
+  return Array.from(
+    new Set((data ?? []).map((row: any) => Number(row.games?.season_year)).filter(Number.isFinite)),
+  ).sort((a, b) => b - a);
+}
+
+/** Conta Sprints vencidos, inclusive o Sprint parcial de uma temporada encerrada. */
+export async function getPlayerSprintsWon(opts: {
+  userId?: string | null;
+  tempPlayerId?: string | null;
+  seasonYear?: number;
+}): Promise<number> {
+  const { userId, tempPlayerId, seasonYear } = opts;
+  if ((!userId && !tempPlayerId) || (seasonYear && seasonYear < SPRINT_MIN_SEASON)) return 0;
+
+  let gamesQuery = supabase
+    .from("games")
+    .select("id, date, season_year")
+    .eq("status", "finished")
+    .gte("season_year", SPRINT_MIN_SEASON);
+  if (seasonYear) gamesQuery = gamesQuery.eq("season_year", seasonYear);
+  const { data: games } = await gamesQuery;
+  if (!games?.length) return 0;
+
+  const { data: participations } = await supabase
+    .from("game_participations")
+    .select("game_id, user_id, temp_player_id, player_nickname, ranking_points, profit_loss, is_winner")
+    .in("game_id", games.map((game) => game.id));
+
+  let championsQuery = supabase.from("season_champions").select("season_year");
+  if (seasonYear) championsQuery = championsQuery.eq("season_year", seasonYear);
+  const { data: champions } = await championsQuery;
+  const closedYears = new Set((champions ?? []).map((champion) => champion.season_year));
+  const winners = getSeasonSprintWinners(games, participations ?? [], closedYears);
+
+  return winners.filter(({ winner }) =>
+    userId
+      ? winner.player_type === "user" && winner.player_ref_id === userId
+      : winner.player_type === "temp" && winner.player_ref_id === tempPlayerId,
+  ).length;
 }
 
 /**
