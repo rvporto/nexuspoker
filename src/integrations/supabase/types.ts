@@ -35,6 +35,7 @@ export type Database = {
           updated_at: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           entries?: number
@@ -109,6 +110,7 @@ export type Database = {
           type: Database["public"]["Enums"]["game_type"]
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           buy_in: number
           created_at?: string
@@ -153,6 +155,7 @@ export type Database = {
           temp_player_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           requested_at?: string
@@ -184,9 +187,9 @@ export type Database = {
       profiles: {
         Row: {
           achievements: string[]
-          achievements_rr_count: Json
-          achievements_rr_progress: Json
-          achievements_seasonal: Json
+          achievements_rr_count: NonNullable<Json>
+          achievements_rr_progress: NonNullable<Json>
+          achievements_seasonal: NonNullable<Json>
           achievements_unlocked: string[]
           avatar_url: string | null
           created_at: string
@@ -202,11 +205,12 @@ export type Database = {
           updated_at: string
           xp: number
         }
+        ComputedFields: never
         Insert: {
           achievements?: string[]
-          achievements_rr_count?: Json
-          achievements_rr_progress?: Json
-          achievements_seasonal?: Json
+          achievements_rr_count?: NonNullable<Json>
+          achievements_rr_progress?: NonNullable<Json>
+          achievements_seasonal?: NonNullable<Json>
           achievements_unlocked?: string[]
           avatar_url?: string | null
           created_at?: string
@@ -224,9 +228,9 @@ export type Database = {
         }
         Update: {
           achievements?: string[]
-          achievements_rr_count?: Json
-          achievements_rr_progress?: Json
-          achievements_seasonal?: Json
+          achievements_rr_count?: NonNullable<Json>
+          achievements_rr_progress?: NonNullable<Json>
+          achievements_seasonal?: NonNullable<Json>
           achievements_unlocked?: string[]
           avatar_url?: string | null
           created_at?: string
@@ -264,6 +268,7 @@ export type Database = {
           updated_at: string
           wins: number
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           buy_ins?: number
@@ -317,6 +322,7 @@ export type Database = {
           metric_mode: string
           season_year: number
         }
+        ComputedFields: never
         Insert: {
           champion_avatar_url?: string | null
           champion_metric_value?: number
@@ -353,6 +359,7 @@ export type Database = {
           id: string
           nickname: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           created_at?: string
@@ -380,6 +387,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
