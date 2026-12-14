@@ -45,11 +45,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   async function loadProfileAndRoles(uid: string) {
-    const [{ data: prof }, { data: roleRows }] = await Promise.all([
-      supabase.from("profiles").select("*").eq("id", uid).maybeSingle(),
+    const [{ data: prof }, { data: roleRows }, { data: phone }] = await Promise.all([
+      supabase
+        .from("profiles")
+        .select("id, nickname, full_name, avatar_url, gender, level, xp, profile_completed, current_rank, achievements, created_at, updated_at, experience_points, achievements_unlocked, achievements_rr_count, achievements_rr_progress, achievements_seasonal")
+        .eq("id", uid)
+        .maybeSingle(),
       supabase.from("user_roles").select("role").eq("user_id", uid),
+      supabase.rpc("get_my_phone"),
     ]);
-    setProfile((prof as Profile) ?? null);
+    setProfile(prof ? ({ ...prof, phone: (phone as string | null) ?? null } as unknown as Profile) : null);
     setRoles((roleRows ?? []).map((r: { role: AppRole }) => r.role));
   }
 

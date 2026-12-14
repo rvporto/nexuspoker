@@ -51,7 +51,7 @@ export default function Estatisticas() {
       setSeasons(ys);
       setRows(all);
       const [{ count: p }, { count: t }, { data: champs }] = await Promise.all([
-        supabase.from("profiles").select("*", { count: "exact", head: true }),
+        supabase.from("profiles").select("id", { count: "exact", head: true }),
         supabase.from("temporary_players").select("*", { count: "exact", head: true }),
         supabase.from("season_champions").select("season_year"),
       ]);
