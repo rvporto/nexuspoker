@@ -66,6 +66,10 @@ export default function Estatisticas() {
 
   const seasonRows = useMemo(() => rows.filter((r) => r.season_year === season), [rows, season]);
   const showPoints = (season ?? 0) >= 2026;
+  const seasonTotals = useMemo(
+    () => seasonRows.reduce((t, r) => ({ buyIns: t.buyIns + r.buy_ins, rebuys: t.rebuys + r.rebuys }), { buyIns: 0, rebuys: 0 }),
+    [seasonRows],
+  );
 
   const sortedRows = useMemo(() => {
     const getVal = (r: Row): number | string => {
@@ -124,6 +128,23 @@ export default function Estatisticas() {
 
       {seasons.length > 0 && season !== null && (
         <SeasonTabs seasons={seasons} value={season} onChange={setSeason} closedYears={closedYears} />
+      )}
+
+      {seasonRows.length > 0 && (
+        <div className="grid grid-cols-3 gap-3">
+          <div className="nexus-card p-4">
+            <div className="text-xs uppercase tracking-wide text-muted-foreground">Entradas</div>
+            <div className="mt-1 text-2xl font-bold">{seasonTotals.buyIns}</div>
+          </div>
+          <div className="nexus-card p-4">
+            <div className="text-xs uppercase tracking-wide text-muted-foreground">Reentradas</div>
+            <div className="mt-1 text-2xl font-bold">{seasonTotals.rebuys}</div>
+          </div>
+          <div className="nexus-card p-4">
+            <div className="text-xs uppercase tracking-wide text-muted-foreground">Total</div>
+            <div className="mt-1 text-2xl font-bold text-primary">{seasonTotals.buyIns + seasonTotals.rebuys}</div>
+          </div>
+        </div>
       )}
 
       {seasonRows.length === 0 ? (
